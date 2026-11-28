@@ -122,15 +122,16 @@ DEFAULT_SCAN_INTERVAL: Final = 3600
 MIN_SCAN_INTERVAL: Final = 30
 
 # Liveliness check: how the integration notices that a sleeping frame woke up.
-# ``http`` is the original behaviour (a small request to the frame's API); the
-# others avoid the frame's HTTP handlers. See ``liveliness.py``.
+# ``icmp`` (default) and ``tcp`` avoid the frame's HTTP handlers; ``http`` is
+# the original behaviour (a small request to the frame's API). See
+# ``liveliness.py``.
 CONF_LIVELINESS_CHECK: Final = "liveliness_check"
 CONF_LIVELINESS_INTERVAL: Final = "liveliness_interval"
 LIVELINESS_HTTP: Final = "http"
 LIVELINESS_TCP: Final = "tcp"
 LIVELINESS_ICMP: Final = "icmp"
 LIVELINESS_CHECKS: Final = (LIVELINESS_HTTP, LIVELINESS_TCP, LIVELINESS_ICMP)
-DEFAULT_LIVELINESS_CHECK: Final = LIVELINESS_HTTP
+DEFAULT_LIVELINESS_CHECK: Final = LIVELINESS_ICMP
 # Seconds between background tcp/icmp checks (not used for ``http``).
 DEFAULT_LIVELINESS_INTERVAL: Final = 300
 MIN_LIVELINESS_INTERVAL: Final = 30

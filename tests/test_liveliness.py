@@ -209,3 +209,20 @@ def test_http_failure_marks_offline_immediately(coordinator_module):
     c.client.get_battery.side_effect = coordinator_module.FraimicError("down")
     asyncio.run(c._async_probe())
     assert c.frame_online is False
+
+
+def test_icmp_is_the_default_liveliness_check():
+    const = load("const")
+    assert const.DEFAULT_LIVELINESS_CHECK == const.LIVELINESS_ICMP
+
+
+def test_background_check_without_icmp_never_falls_back_to_http(coordinator_module, caplog):
+    c, check = _probe_coordinator(coordinator_module, method="icmp", alive=True, online=False)
+    check.side_effect = coordinator_module.LivelinessUnavailable("needs root")
+    caplog.set_level("WARNING")
+    asyncio.run(c._async_probe(refresh_if_online=False))
+    asyncio.run(c._async_probe(refresh_if_online=False))
+    c.client.get_battery.assert_not_awaited()
+    c.async_request_refresh.assert_not_awaited()
+    c.async_set_frame_online.assert_not_called()
+    assert sum("cannot run" in r.message for r in caplog.records) == 1
