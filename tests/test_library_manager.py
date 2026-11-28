@@ -395,7 +395,7 @@ def test_rename_waits_for_manifest_commit_before_propagating_cancellation(
             "old_path_exists": True,
         }
         assert image.filename == "New Name.png"
-        assert image.content_type == "image/png"
+        assert image.content_type == "image/jpeg"
         assert not old_path.exists()
         assert manager.original_path(image).read_bytes() == b"original"
 

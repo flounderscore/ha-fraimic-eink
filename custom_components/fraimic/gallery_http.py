@@ -32,7 +32,7 @@ from .const import (
     MODE_AUTO,
     viewed_size,
 )
-from .http_helpers import require_loaded_entry
+from .http_helpers import require_admin, require_loaded_entry
 from .library import FraimicLibrary, get_library
 from .library_model import LibraryImage, normalize_crop
 from .playlists import DATA_PLAYLISTS, PlaylistManager
@@ -141,11 +141,6 @@ async def _async_gallery_image(
     finally:
         if task.done() and in_flight.get(key) is task:
             del in_flight[key]
-
-
-def _assert_admin(request: web.Request) -> None:
-    if not getattr(request.get("hass_user"), "is_admin", False):
-        raise web.HTTPForbidden(text="Admin required")
 
 
 def _manager(hass) -> PlaylistManager:
@@ -896,7 +891,7 @@ class GalleryActionView(HomeAssistantView):
     name = "api:fraimic:gallery:action"
 
     async def post(self, request: web.Request) -> web.Response:
-        _assert_admin(request)
+        require_admin(request)
         hass = request.app[KEY_HASS]
         try:
             body = await request.json()

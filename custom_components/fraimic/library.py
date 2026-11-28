@@ -23,7 +23,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import mimetypes
 import shutil
 import time
 import uuid
@@ -232,28 +231,29 @@ class FraimicLibrary:
             raise HomeAssistantError("Image is too large for the library")
         image_id = uuid.uuid4().hex[:12]
         filename = safe_filename(filename)
-        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-        image = LibraryImage(
-            image_id=image_id,
-            filename=filename,
-            content_type=content_type,
-            uploaded_at=time.time(),
-            albums=[a for a in (albums or []) if a.strip()] or [LIBRARY_ALBUM_DEFAULT],
-            source_url=source_url,
-            license=license_text,
-            attribution=attribution,
-            creation=creation,
-        )
 
-        def _store() -> tuple[int, int]:
-            size = _probe_dimensions(data)
-            if size[0] * size[1] > MAX_SOURCE_PIXELS:
-                raise ValueError(f"image is too large ({size[0]}x{size[1]})")
+        def _store() -> LibraryImage:
+            width, height, content_type = _probe_image(data)
+            if width * height > MAX_SOURCE_PIXELS:
+                raise ValueError(f"image is too large ({width}x{height})")
+            image = LibraryImage(
+                image_id=image_id,
+                filename=filename,
+                content_type=content_type,
+                uploaded_at=time.time(),
+                width=width,
+                height=height,
+                albums=[a for a in (albums or []) if a.strip()] or [LIBRARY_ALBUM_DEFAULT],
+                source_url=source_url,
+                license=license_text,
+                attribution=attribution,
+                creation=creation,
+            )
             self.original_path(image).write_bytes(data)
-            return size
+            return image
 
         try:
-            image.width, image.height = await self.hass.async_add_executor_job(_store)
+            image = await self.hass.async_add_executor_job(_store)
         except ValueError as err:
             raise HomeAssistantError(f"Not a supported image: {err}") from err
 
@@ -295,7 +295,6 @@ class FraimicLibrary:
             return image
 
         old_filename = image.filename
-        old_content_type = image.content_type
         old_path = self.original_path(image)
         new_path = self.originals_dir / f"{image.image_id}_{filename}"
 
@@ -310,16 +309,12 @@ class FraimicLibrary:
         cancelled = staged.cancelled
 
         image.filename = filename
-        image.content_type = (
-            mimetypes.guess_type(filename)[0] or "application/octet-stream"
-        )
 
         async def _rollback(save_error: BaseException) -> bool:
             rollback = await _async_await_cancellation_safe(
                 self.hass.async_add_executor_job(new_path.unlink)
             )
             image.filename = old_filename
-            image.content_type = old_content_type
             if isinstance(rollback.error, OSError):
                 rollback_err = rollback.error
                 raise HomeAssistantError(
@@ -464,15 +459,25 @@ class FraimicLibrary:
     # ------------------------------------------------------------- retrieval
 
     async def async_get_original(self, image_id: str) -> tuple[bytes, str]:
-        image = self.get(image_id)
-        path = self.original_path(image)
+        path = self.original_path(self.get(image_id))
+
+        def _read() -> tuple[bytes, str]:
+            data = path.read_bytes()
+            # Older manifests contain filename-derived types. Inspect the bytes
+            # we actually send, including for originals added by older versions.
+            _, _, content_type = _probe_image(data)
+            return data, content_type
+
         try:
-            data = await self.hass.async_add_executor_job(path.read_bytes)
+            return await self.hass.async_add_executor_job(_read)
         except OSError as err:
             raise HomeAssistantError(
                 f"Library file for {image_id} is missing: {err}"
             ) from err
-        return data, image.content_type
+        except ValueError as err:
+            raise HomeAssistantError(
+                f"Could not read library image {image_id}: {err}"
+            ) from err
 
     async def async_get_thumbnail(self, image_id: str) -> bytes:
         image = self.get(image_id)
@@ -908,15 +913,15 @@ async def async_upload_rendered(
         runtime.power.finish(power_token)
 
 
-def _probe_dimensions(data: bytes) -> tuple[int, int]:
-    """Return the display (EXIF-corrected) dimensions of an encoded image.
+def _probe_image(data: bytes) -> tuple[int, int, str]:
+    """Identify an encoded image and return its display dimensions and MIME type.
 
     Only the header is decoded. Raises ValueError for non-images — this is the
     upload-time validation that keeps junk out of the library.
     """
     import io
 
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image
 
     from .image_convert import _ensure_extra_decoders
 
@@ -925,13 +930,16 @@ def _probe_dimensions(data: bytes) -> tuple[int, int]:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
             orientation = img.getexif().get(0x0112)
-    except (UnidentifiedImageError, OSError) as err:
+            content_type = img.get_format_mimetype()
+    except (OSError, Image.DecompressionBombError) as err:
         raise ValueError("undecodable image data") from err
     # Orientations 5-8 transpose the axes; the library stores display-space
     # dimensions because that's the space crop boxes are defined in.
     if orientation in (5, 6, 7, 8):
         width, height = height, width
-    return width, height
+    if not content_type or not content_type.startswith("image/"):
+        content_type = "application/octet-stream"
+    return width, height, content_type
 
 
 def _crop_key_size(params: dict[str, Any]) -> tuple[int, int]:

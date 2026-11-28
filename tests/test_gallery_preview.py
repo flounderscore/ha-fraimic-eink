@@ -22,7 +22,7 @@ def gallery(monkeypatch):
         "homeassistant.exceptions": "HomeAssistantError",
         "fraimic.art_packs": "get_pack_manager",
         "fraimic.artwork_cache": "get_artwork_cache",
-        "fraimic.http_helpers": "require_loaded_entry",
+        "fraimic.http_helpers": "require_admin require_loaded_entry",
         "fraimic.library": "FraimicLibrary get_library",
         "fraimic.playlists": "DATA_PLAYLISTS PlaylistManager",
         "fraimic.providers": "PROVIDERS available_provider_keys get_provider",

@@ -22,6 +22,7 @@ def test_keyboard_toggle_matches_effective_playback_state(
     entry = SimpleNamespace(runtime_data=SimpleNamespace(
         scheduler=scheduler, stop_camera_loop=None
     ))
+    monkeypatch.setattr(player_api, "require_admin", lambda _: None)
     monkeypatch.setattr(player_api, "require_loaded_entry", lambda *_: entry)
     monkeypatch.setattr(player_api, "_player_payload", lambda *_: {})
     view = player_api.PlayerControlView()
@@ -50,7 +51,7 @@ def player_api(monkeypatch):
         "fraimic.frame_name": "frame_display_name",
         "fraimic.gallery_http": "FAVORITES_ALBUM LIBRARY_SOURCE gallery_views",
         "fraimic.helpers": "loaded_fraimic_entries",
-        "fraimic.http_helpers": "require_loaded_entry",
+        "fraimic.http_helpers": "require_admin require_loaded_entry",
         "fraimic.library": "FraimicLibrary async_delete_library_image get_library",
         "fraimic.overlays_http": "overlay_views",
         "fraimic.playlists": "DATA_PLAYLISTS PlaylistManager",

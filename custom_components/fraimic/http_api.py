@@ -40,7 +40,7 @@ from .coordinator import REDISCOVERY_FAIL_THRESHOLD
 from .frame_name import frame_display_name
 from .gallery_http import FAVORITES_ALBUM, LIBRARY_SOURCE, gallery_views
 from .helpers import loaded_fraimic_entries
-from .http_helpers import require_loaded_entry
+from .http_helpers import require_admin, require_loaded_entry
 from .library import FraimicLibrary, async_delete_library_image, get_library
 from .overlays_http import overlay_views
 from .playlists_http import async_picture_thumbnail_response, playlist_views
@@ -148,6 +148,7 @@ class LibraryUploadView(_FraimicView):
     name = "api:fraimic:library:upload"
 
     async def post(self, request: web.Request) -> web.Response:
+        require_admin(request)
         library = self._library(request)
         try:
             reader = await request.multipart()
@@ -198,9 +199,14 @@ class LibraryImageView(_FraimicView):
             data, content_type = await library.async_get_original(image_id)
         except HomeAssistantError as err:
             return self.json_message(str(err), HTTPStatus.NOT_FOUND)
-        return web.Response(body=data, content_type=content_type)
+        return web.Response(
+            body=data,
+            content_type=content_type,
+            headers={"X-Content-Type-Options": "nosniff"},
+        )
 
     async def post(self, request: web.Request, image_id: str) -> web.Response:
+        require_admin(request)
         library = self._library(request)
         body = await self._json_body(request)
         albums = body.get("albums")
@@ -217,6 +223,7 @@ class LibraryImageView(_FraimicView):
         return self.json(image.to_dict())
 
     async def delete(self, request: web.Request, image_id: str) -> web.Response:
+        require_admin(request)
         hass = request.app[KEY_HASS]
         try:
             await async_delete_library_image(hass, image_id)
@@ -232,6 +239,7 @@ class LibraryCropView(_FraimicView):
     name = "api:fraimic:library:crop"
 
     async def post(self, request: web.Request, image_id: str) -> web.Response:
+        require_admin(request)
         library = self._library(request)
         body = await self._json_body(request)
         try:
@@ -269,6 +277,7 @@ class LibraryPreviewView(_FraimicView):
     name = "api:fraimic:library:preview"
 
     async def post(self, request: web.Request, image_id: str) -> web.Response:
+        require_admin(request)
         hass = request.app[KEY_HASS]
         library = self._library(request)
         body = await self._json_body(request)
@@ -322,6 +331,7 @@ class LibraryAlbumView(_FraimicView):
     name = "api:fraimic:library:album"
 
     async def post(self, request: web.Request) -> web.Response:
+        require_admin(request)
         library = self._library(request)
         body = await self._json_body(request)
         action = body.get("action")
@@ -347,6 +357,7 @@ class LibrarySendView(_FraimicView):
     name = "api:fraimic:library:send"
 
     async def post(self, request: web.Request) -> web.Response:
+        require_admin(request)
         hass = request.app[KEY_HASS]
         library = self._library(request)
         body = await self._json_body(request)
@@ -431,6 +442,7 @@ class ScenesView(_SceneViewMixin):
         return self.json({"scenes": [scene.to_dict() for scene in scenes]})
 
     async def post(self, request: web.Request) -> web.Response:
+        require_admin(request)
         manager = self._scenes(request)
         body = await self._json_body(request)
         name = body.get("name", "")
@@ -450,6 +462,7 @@ class SceneView(_SceneViewMixin):
     name = "api:fraimic:scene"
 
     async def post(self, request: web.Request, scene_id: str) -> web.Response:
+        require_admin(request)
         manager = self._scenes(request)
         body = await self._json_body(request)
         name = body.get("name")
@@ -466,6 +479,7 @@ class SceneView(_SceneViewMixin):
         return self.json(scene.to_dict())
 
     async def delete(self, request: web.Request, scene_id: str) -> web.Response:
+        require_admin(request)
         manager = self._scenes(request)
         try:
             await manager.async_delete(scene_id)
@@ -481,6 +495,7 @@ class SceneSendView(_SceneViewMixin):
     name = "api:fraimic:scene:send"
 
     async def post(self, request: web.Request, scene_id: str) -> web.Response:
+        require_admin(request)
         manager = self._scenes(request)
         try:
             results = await manager.async_send(scene_id)
@@ -560,6 +575,7 @@ class PackInstallView(_PackViewMixin):
     name = "api:fraimic:packs:install"
 
     async def post(self, request: web.Request, pack_id: str) -> web.Response:
+        require_admin(request)
         try:
             result = await self._packs(request).async_install(pack_id)
         except ArtPackNotFoundError as err:
@@ -576,6 +592,7 @@ class PackUninstallView(_PackViewMixin):
     name = "api:fraimic:packs:uninstall"
 
     async def post(self, request: web.Request, pack_id: str) -> web.Response:
+        require_admin(request)
         try:
             result = await self._packs(request).async_uninstall(pack_id)
         except HomeAssistantError as err:
@@ -1060,6 +1077,7 @@ class PlayerControlView(_FraimicView):
     name = "api:fraimic:player:control"
 
     async def post(self, request: web.Request) -> web.Response:
+        require_admin(request)
         body = await self._json_body(request)
         entry = require_loaded_entry(request.app[KEY_HASS], body.get("entry_id"))
         runtime = entry.runtime_data
@@ -1157,6 +1175,7 @@ class PlayerQueueView(_FraimicView):
     name = "api:fraimic:player:queue"
 
     async def post(self, request: web.Request) -> web.Response:
+        require_admin(request)
         body = await self._json_body(request)
         entry = require_loaded_entry(request.app[KEY_HASS], body.get("entry_id"))
         scheduler = entry.runtime_data.scheduler

@@ -5,10 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from aiohttp import web
+from homeassistant.components.http import KEY_HASS_USER
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .helpers import loaded_fraimic_entries
+
+
+def require_admin(request: web.Request) -> None:
+    """Reject requests without an authenticated Home Assistant admin."""
+    user = request.get(KEY_HASS_USER)
+    if user is None or not user.is_admin:
+        raise web.HTTPForbidden(text="Admin required")
 
 
 def require_loaded_entry(hass: HomeAssistant, entry_id: Any) -> ConfigEntry:
