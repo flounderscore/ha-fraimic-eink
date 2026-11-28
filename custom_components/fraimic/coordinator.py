@@ -495,8 +495,13 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         await self._async_probe(refresh_if_online=False)
 
-    async def _async_is_alive(self) -> bool | None:
-        """Run the configured check. ``None`` means it could not run at all."""
+    async def _async_is_alive(self, *, http_fallback: bool = True) -> bool | None:
+        """Run the configured check. ``None`` means it could not run at all.
+
+        When the tcp/icmp check cannot run on this system, an on-demand probe
+        (dashboard) falls back to a small HTTP request, but the background loop
+        does not: polling over HTTP every few minutes would keep the frame awake.
+        """
         method = self.liveliness_method
         if method == LIVELINESS_HTTP:
             try:
@@ -510,12 +515,15 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not self._liveliness_unavailable_logged:
                 self._liveliness_unavailable_logged = True
                 _LOGGER.warning(
-                    "The %s liveliness check cannot run (%s); falling back to an "
-                    "HTTP request for %s",
+                    "The %s liveliness check cannot run (%s); on-demand checks fall "
+                    "back to an HTTP request and background checks are skipped for "
+                    "%s. Choose another liveliness check in the options.",
                     method,
                     err,
                     self.config_entry.title,
                 )
+            if not http_fallback:
+                return None
             try:
                 await self.client.get_battery()
             except FraimicError:
@@ -530,7 +538,9 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.async_request_refresh()
             return
         was_online = self.frame_online
-        alive = await self._async_is_alive()
+        alive = await self._async_is_alive(http_fallback=refresh_if_online)
+        if alive is None:
+            return
         if alive:
             self._liveliness_misses = 0
             if was_online and not refresh_if_online:

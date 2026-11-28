@@ -399,13 +399,15 @@ local polling and send-queue controls.
 #### Liveliness check
 
 The **Liveliness check** option controls how Home Assistant notices that a
-sleeping frame has woken up. It applies to local delivery.
+sleeping frame has woken up. It applies to local delivery. New and existing
+frames use **icmp** unless you change it; choose **http** for the original
+behaviour of no background checking.
 
 | Check | What it does | Requirements and caveats |
 |-------|--------------|--------------------------|
-| **http** (default) | A small request to the frame's API, as before. No background checking: it runs when the dashboard is opened, or on a poll or queued send. | The frame records HTTP requests as activity, which can postpone its idle sleep. |
-| **tcp** | Every *Liveliness check interval* (default 300 s, minimum 30 s), opens and immediately closes a TCP connection to the frame's web port (80). | Needs no privileges. **The frame may count the accepted connection as activity, which might prevent its automatic sleep** and cost battery. |
-| **icmp** | Every *Liveliness check interval*, sends one ICMP echo request (ping). | **Requires elevated privileges:** raw sockets (root or `CAP_NET_RAW`) or a system that allows unprivileged ICMP sockets for the Home Assistant user (`net.ipv4.ping_group_range`). Home Assistant OS runs as root, so it works there; many containers and some hosts do not allow it. If ICMP cannot run, the integration logs one warning and falls back to the http check. Uses the `icmplib` package. |
+| **icmp** (default) | Every *Liveliness check interval* (default 300 s, minimum 30 s), sends one ICMP echo request (ping). | **Requires elevated privileges:** raw sockets (root or `CAP_NET_RAW`) or a system that allows unprivileged ICMP sockets for the Home Assistant user (`net.ipv4.ping_group_range`). Home Assistant OS runs as root, so it works there; many containers and some hosts do not allow it. If ICMP cannot run, the integration logs one warning, skips the background checks, and uses the http check only for on-demand probes (opening the dashboard). Uses the `icmplib` package. |
+| **tcp** | Every *Liveliness check interval*, opens and immediately closes a TCP connection to the frame's web port (80). | Needs no privileges. **The frame may count the accepted connection as activity, which might prevent its automatic sleep** and cost battery. |
+| **http** | A small request to the frame's API, as before. No background checking: it runs when the dashboard is opened, or on a poll or queued send. | The frame records HTTP requests as activity, which can postpone its idle sleep. |
 
 For tcp and icmp, a frame that answers after being offline gets one full refresh,
 so anything in the send queue is delivered. A frame already known to be online
