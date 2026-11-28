@@ -423,6 +423,20 @@
         }
       }
     },
+    "upload_bin": {
+      "name": "Upload bin",
+      "description": "Send a pre-converted Fraimic .bin frame buffer to the frame as is, with no conversion.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Frame",
+          "description": "Which Fraimic frame to send to. Only required with multiple frames."
+        },
+        "path": {
+          "name": "File path",
+          "description": "Local path to the .bin file (must be inside an allowlisted directory)."
+        }
+      }
+    },
     "upload_image": {
       "name": "Upload image",
       "description": "Convert an ordinary image to the Fraimic .bin format and display it on the frame.",

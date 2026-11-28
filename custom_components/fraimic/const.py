@@ -373,6 +373,7 @@ CONF_DEFAULT_PROVIDER: Final = "default_provider"
 
 # Services
 SERVICE_UPLOAD_IMAGE: Final = "upload_image"
+SERVICE_UPLOAD_BIN: Final = "upload_bin"
 SERVICE_SCHEDULE_SEND: Final = "schedule_send"
 SERVICE_CANCEL_SCHEDULED_SEND: Final = "cancel_scheduled_send"
 SERVICE_LIST_SCHEDULED_SENDS: Final = "list_scheduled_sends"

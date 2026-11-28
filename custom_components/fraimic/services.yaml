@@ -165,6 +165,32 @@ render_screen:
       selector:
         boolean:
 
+upload_bin:
+  name: Upload bin
+  description: >-
+    Send a pre-converted Fraimic .bin frame buffer to the frame as is, with no
+    conversion, palette, dithering or rotation. The file must be exactly the
+    frame's buffer size (960,000 bytes for the 13.3", 2,304,000 for the 31.5").
+  fields:
+    config_entry_id:
+      name: Frame
+      description: >-
+        Which Fraimic frame to send to. Only required if you have more than
+        one frame configured.
+      required: false
+      selector:
+        config_entry:
+          integration: fraimic
+    path:
+      name: File path
+      description: >-
+        Local path to the .bin file (must be inside an allowlisted directory,
+        e.g. /media/fraimic/art.bin).
+      required: true
+      example: /media/fraimic/art.bin
+      selector:
+        text:
+
 upload_image:
   name: Upload image
   description: >-

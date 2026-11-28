@@ -42,6 +42,7 @@ from .const import (
     ATTR_LIBRARY_IMAGE,
     ATTR_MODE,
     ATTR_PATH,
+    frame_bin_size,
     ATTR_PREVIEW_ONLY,
     ATTR_PROVIDER,
     ATTR_QUERY,
@@ -89,11 +90,12 @@ from .const import (
     SERVICE_SET_AUTO_MODE,
     SERVICE_SHOW_ONLINE_IMAGE,
     SERVICE_UPDATE_ALBUM,
+    SERVICE_UPLOAD_BIN,
     SERVICE_UPLOAD_IMAGE,
 )
 from .coordinator import FraimicConfigEntry
 from .delivery import async_use_cloud
-from .image_convert import convert_image
+from .image_convert import bin_to_png, convert_image
 from .library import get_library
 from .power import (
     AUTOMATIC_TRIGGERS, DEFER_REASONS, SKIP_COALESCED, SKIP_DUPLICATE, TRIGGER_MANUAL,
@@ -461,6 +463,14 @@ async def _async_handle_update_album(call: ServiceCall) -> ServiceResponse:
     return None
 
 
+UPLOAD_BIN_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required(ATTR_PATH): cv.string,
+    }
+)
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register integration services (idempotent)."""
     if hass.services.has_service(DOMAIN, SERVICE_UPLOAD_IMAGE):
@@ -502,6 +512,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "clear_awake_window", _async_handle_clear_awake_window,
         schema=vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPLOAD_BIN,
+        _async_handle_upload_bin,
+        schema=UPLOAD_BIN_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN,
@@ -829,6 +845,51 @@ async def _async_handle_upload_image(call: ServiceCall) -> None:
             hold_playlist=False,
             queue_if_asleep=True,
             title=_source_title(call.data),
+        )
+        uploaded = result.get("uploaded", True)
+        if result.get("displayed", uploaded):
+            entry.runtime_data.last_art = None
+            entry.runtime_data.media_title = None
+            entry.runtime_data.coordinator.async_update_listeners()
+    finally:
+        finish_external_upload(scheduler, uploaded=uploaded)
+
+
+async def _async_handle_upload_bin(call: ServiceCall) -> None:
+    """Handle ``fraimic.upload_bin``: send a pre-converted frame buffer as is.
+
+    The file is the panel's native, already dithered and packed buffer, so none
+    of the conversion pipeline (palette, dither, preprocessing, rotation) runs.
+    The size must equal the frame's exact buffer size.
+    """
+    hass = call.hass
+    entry = _resolve_entry(hass, call)
+    width = entry.data.get(CONF_WIDTH, DEFAULT_WIDTH)
+    height = entry.data.get(CONF_HEIGHT, DEFAULT_HEIGHT)
+    expected = frame_bin_size(width, height)
+    path = call.data[ATTR_PATH]
+    raw = await async_get_source_bytes(hass, path=path)
+    if len(raw) != expected:
+        raise ServiceValidationError(
+            f"{path} is {len(raw)} bytes but this {width}x{height} frame needs "
+            f"exactly {expected} bytes"
+        )
+    base_rotation = entry.options.get(CONF_ROTATION, DEFAULT_ROTATION)
+    preview_png = await hass.async_add_executor_job(
+        bin_to_png, raw, width, height, (-base_rotation) % 360
+    )
+    scheduler = begin_external_upload(entry)
+    uploaded = False
+    try:
+        result = await async_render_and_upload(
+            hass,
+            entry,
+            raw,
+            {},
+            hold_playlist=False,
+            queue_if_asleep=True,
+            title=path.rsplit("/", 1)[-1],
+            rendered=(raw, preview_png, "bin"),
         )
         uploaded = result.get("uploaded", True)
         if result.get("displayed", uploaded):
