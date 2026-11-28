@@ -153,6 +153,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FraimicConfigEntry) -> b
     await power.async_setup()
     entry.async_on_unload(power.shutdown)
     await coordinator.async_restore()
+    coordinator.async_start_liveliness_checks()
     # Cloud delivery (album schedule wakes the sleeping frame) when selected;
     # must exist before the scheduler starts so it can sync the album cadence.
     entry.runtime_data.cloud = await _async_setup_cloud(hass, entry)

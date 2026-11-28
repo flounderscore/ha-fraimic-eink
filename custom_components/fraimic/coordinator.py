@@ -13,7 +13,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -24,7 +24,17 @@ from .api import (
     firmware_supports_api_image,
 )
 from .cloud import cloud_timestamp
-from .const import DOMAIN
+from .const import (
+    CONF_LIVELINESS_CHECK,
+    CONF_LIVELINESS_INTERVAL,
+    DEFAULT_LIVELINESS_CHECK,
+    DEFAULT_LIVELINESS_INTERVAL,
+    DOMAIN,
+    LIVELINESS_HTTP,
+    LIVELINESS_MISSES_TO_OFFLINE,
+    MIN_LIVELINESS_INTERVAL,
+)
+from .liveliness import LivelinessUnavailable, async_check
 from .info_page import parse_info_page
 
 _LOGGER = logging.getLogger(__name__)
@@ -175,6 +185,10 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._expected_asleep = False
         self._last_seen: float | None = None
         self._last_probe_attempt = 0.0
+        # Consecutive missed tcp/icmp liveliness checks (see liveliness.py).
+        self._liveliness_misses = 0
+        self._liveliness_unavailable_logged = False
+        self._unsub_liveliness: Callable[[], None] | None = None
         self._cloud_snapshot: tuple[float, dict[str, Any]] | None = None
         self._last_rediscovery: float | None = None
         self._rediscovery_task: asyncio.Task | None = None
@@ -437,25 +451,107 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         lock = getattr(runtime, "upload_lock", None)
         return lock is not None and lock.locked()
 
-    async def _async_probe(self) -> None:
+    @property
+    def liveliness_method(self) -> str:
+        """The configured liveliness check (``http``, ``tcp`` or ``icmp``)."""
+        return self.config_entry.options.get(
+            CONF_LIVELINESS_CHECK, DEFAULT_LIVELINESS_CHECK
+        )
+
+    @callback
+    def async_start_liveliness_checks(self) -> None:
+        """Start the background tcp/icmp check (no-op for the ``http`` method).
+
+        The check only notices whether the frame is reachable; a full poll
+        (which delivers anything queued) happens once it answers after having
+        been offline. A frame already known to be online is not polled again,
+        so a working check does not keep an awake frame from sleeping.
+        """
+        if self.liveliness_method == LIVELINESS_HTTP or self._unsub_liveliness:
+            return
+        interval = max(
+            MIN_LIVELINESS_INTERVAL,
+            int(
+                self.config_entry.options.get(
+                    CONF_LIVELINESS_INTERVAL, DEFAULT_LIVELINESS_INTERVAL
+                )
+            ),
+        )
+        self._unsub_liveliness = async_track_time_interval(
+            self.hass, self._async_liveliness_tick, timedelta(seconds=interval)
+        )
+        self.config_entry.async_on_unload(self.async_stop_liveliness_checks)
+
+    @callback
+    def async_stop_liveliness_checks(self) -> None:
+        if self._unsub_liveliness is not None:
+            self._unsub_liveliness()
+            self._unsub_liveliness = None
+
+    async def _async_liveliness_tick(self, _now: datetime) -> None:
+        window = getattr(getattr(self.config_entry, "runtime_data", None), "awake_window", None)
+        if window is not None and window.resting and self.liveliness_method != "icmp":
+            # A tcp connection may count as activity and keep a resting frame awake.
+            return
+        await self._async_probe(refresh_if_online=False)
+
+    async def _async_is_alive(self) -> bool | None:
+        """Run the configured check. ``None`` means it could not run at all."""
+        method = self.liveliness_method
+        if method == LIVELINESS_HTTP:
+            try:
+                await self.client.get_battery()
+            except FraimicError:
+                return False
+            return True
+        try:
+            return await async_check(method, self.client.host)
+        except LivelinessUnavailable as err:
+            if not self._liveliness_unavailable_logged:
+                self._liveliness_unavailable_logged = True
+                _LOGGER.warning(
+                    "The %s liveliness check cannot run (%s); falling back to an "
+                    "HTTP request for %s",
+                    method,
+                    err,
+                    self.config_entry.title,
+                )
+            try:
+                await self.client.get_battery()
+            except FraimicError:
+                return False
+            return True
+
+    async def _async_probe(self, *, refresh_if_online: bool = True) -> None:
         if self.frame_busy:
             return
         if self.client.wrong_device is not None:
             # Only the identity poll can tell whether the right frame is back.
             await self.async_request_refresh()
             return
-        try:
-            await self.client.get_battery()
-        except FraimicError:
-            self.async_set_frame_online(False)
-            cloud_data = await self._async_cloud_snapshot()
-            if cloud_data is not None:
-                self.async_set_updated_data(cloud_data)
-                await self._async_save_cache()
+        was_online = self.frame_online
+        alive = await self._async_is_alive()
+        if alive:
+            self._liveliness_misses = 0
+            if was_online and not refresh_if_online:
+                # Already known to be reachable: nothing to learn, and a full
+                # poll would only keep the frame awake.
+                return
+            # The frame answered: confirmed contact even if the full poll fails.
+            self.async_set_frame_online(True)
+            await self.async_request_refresh()
             return
-        # The frame answered: confirmed contact even if the full poll fails.
-        self.async_set_frame_online(True)
-        await self.async_request_refresh()
+        self._liveliness_misses += 1
+        if (
+            self.liveliness_method != LIVELINESS_HTTP
+            and self._liveliness_misses < LIVELINESS_MISSES_TO_OFFLINE
+        ):
+            return
+        self.async_set_frame_online(False)
+        cloud_data = await self._async_cloud_snapshot()
+        if cloud_data is not None:
+            self.async_set_updated_data(cloud_data)
+            await self._async_save_cache()
 
     async def _async_update_data(self) -> dict[str, Any]:
         self._last_probe_attempt = time.time()

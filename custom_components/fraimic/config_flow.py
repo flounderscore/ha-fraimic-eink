@@ -58,6 +58,8 @@ from .const import (
     CONF_PLAYLIST_PREFETCH,
     CONF_ROTATION,
     CONF_POWER_MODE,
+    CONF_LIVELINESS_CHECK,
+    CONF_LIVELINESS_INTERVAL,
     CONF_SCAN_INTERVAL,
     CONF_SMITHSONIAN_KEY,
     CONF_UNSPLASH_KEY,
@@ -73,6 +75,8 @@ from .const import (
     DEFAULT_PLAYLIST_PREFETCH,
     DEFAULT_POWER_MODE,
     DEFAULT_SATURATION,
+    DEFAULT_LIVELINESS_CHECK,
+    DEFAULT_LIVELINESS_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SHARPEN,
     DEFAULT_TONE,
@@ -86,6 +90,8 @@ from .const import (
     MAX_PLAYLIST_PREFETCH,
     MIN_CAMERA_INTERVAL,
     MIN_ARTWORK_CACHE_MAX_MB,
+    LIVELINESS_CHECKS,
+    MIN_LIVELINESS_INTERVAL,
     MIN_SCAN_INTERVAL,
     MODE_AUTO,
     MODEL_CUSTOM,
@@ -450,6 +456,16 @@ class FraimicOptionsFlow(OptionsFlow):
                         CONF_SCAN_INTERVAL,
                         default=o.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
                     ): vol.All(vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL)),
+                    vol.Required(
+                        CONF_LIVELINESS_CHECK,
+                        default=o.get(CONF_LIVELINESS_CHECK, DEFAULT_LIVELINESS_CHECK),
+                    ): vol.In(LIVELINESS_CHECKS),
+                    vol.Required(
+                        CONF_LIVELINESS_INTERVAL,
+                        default=o.get(
+                            CONF_LIVELINESS_INTERVAL, DEFAULT_LIVELINESS_INTERVAL
+                        ),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=MIN_LIVELINESS_INTERVAL)),
                     vol.Required(
                         CONF_NETWORK_SCAN,
                         default=o.get(CONF_NETWORK_SCAN, DEFAULT_NETWORK_SCAN),

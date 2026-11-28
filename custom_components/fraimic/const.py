@@ -121,6 +121,25 @@ DEFAULT_HOST: Final = "fraimic.local"
 DEFAULT_SCAN_INTERVAL: Final = 3600
 MIN_SCAN_INTERVAL: Final = 30
 
+# Liveliness check: how the integration notices that a sleeping frame woke up.
+# ``http`` is the original behaviour (a small request to the frame's API); the
+# others avoid the frame's HTTP handlers. See ``liveliness.py``.
+CONF_LIVELINESS_CHECK: Final = "liveliness_check"
+CONF_LIVELINESS_INTERVAL: Final = "liveliness_interval"
+LIVELINESS_HTTP: Final = "http"
+LIVELINESS_TCP: Final = "tcp"
+LIVELINESS_ICMP: Final = "icmp"
+LIVELINESS_CHECKS: Final = (LIVELINESS_HTTP, LIVELINESS_TCP, LIVELINESS_ICMP)
+DEFAULT_LIVELINESS_CHECK: Final = LIVELINESS_HTTP
+# Seconds between background tcp/icmp checks (not used for ``http``).
+DEFAULT_LIVELINESS_INTERVAL: Final = 300
+MIN_LIVELINESS_INTERVAL: Final = 30
+LIVELINESS_PROBE_TIMEOUT: Final = 3.0
+LIVELINESS_TCP_PORT: Final = 80
+# A tcp/icmp check can miss a reply on a busy Wi-Fi link; only mark the frame
+# offline after this many misses in a row.
+LIVELINESS_MISSES_TO_OFFLINE: Final = 2
+
 # Delivery-time allowances for a panel redraw after image bytes are accepted.
 LOCAL_REDRAW_SECONDS: Final = 30
 CLOUD_WAKE_WINDOW: Final = 180
