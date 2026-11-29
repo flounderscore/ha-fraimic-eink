@@ -60,6 +60,7 @@ from .const import (
     CONF_POWER_MODE,
     CONF_LIVELINESS_CHECK,
     CONF_LIVELINESS_INTERVAL,
+    CONF_LIVELINESS_ONLINE_INTERVAL,
     CONF_SCAN_INTERVAL,
     CONF_SMITHSONIAN_KEY,
     CONF_UNSPLASH_KEY,
@@ -77,6 +78,7 @@ from .const import (
     DEFAULT_SATURATION,
     DEFAULT_LIVELINESS_CHECK,
     DEFAULT_LIVELINESS_INTERVAL,
+    DEFAULT_LIVELINESS_ONLINE_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SHARPEN,
     DEFAULT_TONE,
@@ -464,6 +466,13 @@ class FraimicOptionsFlow(OptionsFlow):
                         CONF_LIVELINESS_INTERVAL,
                         default=o.get(
                             CONF_LIVELINESS_INTERVAL, DEFAULT_LIVELINESS_INTERVAL
+                        ),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=MIN_LIVELINESS_INTERVAL)),
+                    vol.Required(
+                        CONF_LIVELINESS_ONLINE_INTERVAL,
+                        default=o.get(
+                            CONF_LIVELINESS_ONLINE_INTERVAL,
+                            DEFAULT_LIVELINESS_ONLINE_INTERVAL,
                         ),
                     ): vol.All(vol.Coerce(int), vol.Range(min=MIN_LIVELINESS_INTERVAL)),
                     vol.Required(

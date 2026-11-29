@@ -127,13 +127,18 @@ MIN_SCAN_INTERVAL: Final = 30
 # ``liveliness.py``.
 CONF_LIVELINESS_CHECK: Final = "liveliness_check"
 CONF_LIVELINESS_INTERVAL: Final = "liveliness_interval"
+CONF_LIVELINESS_ONLINE_INTERVAL: Final = "liveliness_online_interval"
 LIVELINESS_HTTP: Final = "http"
 LIVELINESS_TCP: Final = "tcp"
 LIVELINESS_ICMP: Final = "icmp"
 LIVELINESS_CHECKS: Final = (LIVELINESS_HTTP, LIVELINESS_TCP, LIVELINESS_ICMP)
 DEFAULT_LIVELINESS_CHECK: Final = LIVELINESS_ICMP
-# Seconds between background tcp/icmp checks (not used for ``http``).
-DEFAULT_LIVELINESS_INTERVAL: Final = 300
+# Seconds between background tcp/icmp checks while the frame is offline (fast
+# discovery of a wake; not used for ``http``).
+DEFAULT_LIVELINESS_INTERVAL: Final = 60
+# Seconds between checks while the frame is online (only to notice it went to
+# sleep again).
+DEFAULT_LIVELINESS_ONLINE_INTERVAL: Final = 300
 MIN_LIVELINESS_INTERVAL: Final = 30
 LIVELINESS_PROBE_TIMEOUT: Final = 3.0
 LIVELINESS_TCP_PORT: Final = 80

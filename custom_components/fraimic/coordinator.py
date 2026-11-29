@@ -27,8 +27,10 @@ from .cloud import cloud_timestamp
 from .const import (
     CONF_LIVELINESS_CHECK,
     CONF_LIVELINESS_INTERVAL,
+    CONF_LIVELINESS_ONLINE_INTERVAL,
     DEFAULT_LIVELINESS_CHECK,
     DEFAULT_LIVELINESS_INTERVAL,
+    DEFAULT_LIVELINESS_ONLINE_INTERVAL,
     DOMAIN,
     LIVELINESS_HTTP,
     LIVELINESS_MISSES_TO_OFFLINE,
@@ -187,6 +189,7 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_probe_attempt = 0.0
         # Consecutive missed tcp/icmp liveliness checks (see liveliness.py).
         self._liveliness_misses = 0
+        self._last_liveliness_check = 0.0
         self._liveliness_unavailable_logged = False
         self._unsub_liveliness: Callable[[], None] | None = None
         self._cloud_snapshot: tuple[float, dict[str, Any]] | None = None
@@ -493,6 +496,23 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if window is not None and window.resting and self.liveliness_method != "icmp":
             # A tcp connection may count as activity and keep a resting frame awake.
             return
+        # The timer runs at the (short) offline interval for fast discovery of a
+        # wake. While the frame is known to be online, and no check was missed,
+        # only look again once the longer online interval has passed.
+        if self.frame_online and not self._liveliness_misses:
+            online_interval = max(
+                MIN_LIVELINESS_INTERVAL,
+                int(
+                    self.config_entry.options.get(
+                        CONF_LIVELINESS_ONLINE_INTERVAL,
+                        DEFAULT_LIVELINESS_ONLINE_INTERVAL,
+                    )
+                ),
+            )
+            # Small slack so a tick landing just before the deadline counts.
+            if time.monotonic() - self._last_liveliness_check < online_interval - 1:
+                return
+        self._last_liveliness_check = time.monotonic()
         await self._async_probe(refresh_if_online=False)
 
     async def _async_is_alive(self, *, http_fallback: bool = True) -> bool | None:

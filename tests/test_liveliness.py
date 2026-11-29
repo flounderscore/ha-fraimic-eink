@@ -139,6 +139,7 @@ def _probe_coordinator(module, *, method, alive, online):
     )
     c.frame_online = online
     c._liveliness_misses = 0
+    c._last_liveliness_check = 0.0
     c._liveliness_unavailable_logged = False
     c.async_set_frame_online = Mock(
         side_effect=lambda value, **_: setattr(c, "frame_online", value)
@@ -226,3 +227,47 @@ def test_background_check_without_icmp_never_falls_back_to_http(coordinator_modu
     c.async_request_refresh.assert_not_awaited()
     c.async_set_frame_online.assert_not_called()
     assert sum("cannot run" in r.message for r in caplog.records) == 1
+
+
+def _tick_coordinator(module, *, online, misses=0, last=0.0, options=None):
+    c, _ = _probe_coordinator(module, method="icmp", alive=True, online=online)
+    c.config_entry.options.update(options or {})
+    c._liveliness_misses = misses
+    c._last_liveliness_check = last
+    c._async_probe = AsyncMock()
+    return c
+
+
+def test_intervals_default_to_60_offline_and_300_online():
+    const = load("const")
+    assert const.DEFAULT_LIVELINESS_INTERVAL == 60
+    assert const.DEFAULT_LIVELINESS_ONLINE_INTERVAL == 300
+
+
+def test_offline_frame_is_checked_on_every_tick(coordinator_module):
+    import time
+
+    c = _tick_coordinator(coordinator_module, online=False, last=time.monotonic())
+    asyncio.run(c._async_liveliness_tick(None))
+    c._async_probe.assert_awaited_once_with(refresh_if_online=False)
+
+
+def test_online_frame_is_only_checked_after_the_online_interval(coordinator_module):
+    import time
+
+    c = _tick_coordinator(coordinator_module, online=True, last=time.monotonic())
+    asyncio.run(c._async_liveliness_tick(None))
+    c._async_probe.assert_not_awaited()
+    c._last_liveliness_check = time.monotonic() - 301
+    asyncio.run(c._async_liveliness_tick(None))
+    c._async_probe.assert_awaited_once_with(refresh_if_online=False)
+
+
+def test_a_missed_check_is_rechecked_on_the_next_short_tick(coordinator_module):
+    import time
+
+    c = _tick_coordinator(
+        coordinator_module, online=True, misses=1, last=time.monotonic()
+    )
+    asyncio.run(c._async_liveliness_tick(None))
+    c._async_probe.assert_awaited_once_with(refresh_if_online=False)
