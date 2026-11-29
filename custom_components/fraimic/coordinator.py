@@ -590,7 +590,10 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Already known to be reachable: a full poll would only keep the
                 # frame awake. Still count the reply as contact (persisted, and
                 # the 72 h availability deadline moves) without any HTTP request.
-                self.client.last_response = time.time()
+                # Only the coordinator's own timestamp: client.last_response is
+                # "the frame's HTTP server answered", which native-wake catching
+                # relies on.
+                self._last_seen = time.time()
                 self._async_contact_seen(reset_failures=False)
                 return
             # The frame answered: confirmed contact even if the full poll fails.

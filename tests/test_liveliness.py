@@ -135,7 +135,7 @@ def _probe_coordinator(module, *, method, alive, online):
         options={module.CONF_LIVELINESS_CHECK: method}, title="Frame", runtime_data=None
     )
     c.client = types.SimpleNamespace(
-        host="frame", wrong_device=None, get_battery=AsyncMock()
+        host="frame", wrong_device=None, get_battery=AsyncMock(), last_response=None
     )
     c.frame_online = online
     c._liveliness_misses = 0
@@ -297,7 +297,9 @@ def test_ping_on_an_online_frame_counts_as_contact_without_http(coordinator_modu
     c, _ = _probe_coordinator(coordinator_module, method="icmp", alive=True, online=True)
     asyncio.run(c._async_probe(refresh_if_online=False))
     c._async_contact_seen.assert_called_once_with(reset_failures=False)
-    assert c.client.last_response is not None
+    assert c._last_seen is not None
+    # A ping is not an HTTP response: native wakes read this timestamp.
+    assert c.client.last_response is None
     c.client.get_battery.assert_not_awaited()
     c.async_request_refresh.assert_not_awaited()
 
