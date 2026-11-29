@@ -868,19 +868,21 @@ async def _async_handle_upload_bin(call: ServiceCall) -> None:
     height = entry.data.get(CONF_HEIGHT, DEFAULT_HEIGHT)
     expected = frame_bin_size(width, height)
     path = call.data[ATTR_PATH]
-    raw = await async_get_source_bytes(hass, path=path)
-    if len(raw) != expected:
-        raise ServiceValidationError(
-            f"{path} is {len(raw)} bytes but this {width}x{height} frame needs "
-            f"exactly {expected} bytes"
-        )
     base_rotation = entry.options.get(CONF_ROTATION, DEFAULT_ROTATION)
-    preview_png = await hass.async_add_executor_job(
-        bin_to_png, raw, width, height, (-base_rotation) % 360
-    )
+    # Take the guard before the first await so a playlist transition cannot
+    # start while the file is read and the preview is built.
     scheduler = begin_external_upload(entry)
     uploaded = False
     try:
+        raw = await async_get_source_bytes(hass, path=path)
+        if len(raw) != expected:
+            raise ServiceValidationError(
+                f"{path} is {len(raw)} bytes but this {width}x{height} frame needs "
+                f"exactly {expected} bytes"
+            )
+        preview_png = await hass.async_add_executor_job(
+            bin_to_png, raw, width, height, (-base_rotation) % 360
+        )
         result = await async_render_and_upload(
             hass,
             entry,

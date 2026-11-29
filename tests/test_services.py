@@ -1069,7 +1069,8 @@ def test_upload_bin_rejects_wrong_size_before_touching_the_frame(
             )
         )
 
-    assert entry.scheduler.events == []
+    # The guard is taken first and always released, even on rejection.
+    assert entry.scheduler.events == [("begin", None), ("finish", False)]
 
 
 def test_upload_bin_sends_the_file_unchanged_and_releases_the_hold(
