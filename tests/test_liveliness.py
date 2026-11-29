@@ -145,6 +145,7 @@ def _probe_coordinator(module, *, method, alive, online):
         side_effect=lambda value, **_: setattr(c, "frame_online", value)
     )
     c.async_request_refresh = AsyncMock()
+    c._async_contact_seen = Mock()
     c._async_cloud_snapshot = AsyncMock(return_value=None)
     c.async_set_updated_data = Mock()
     c._async_save_cache = AsyncMock()
@@ -249,6 +250,9 @@ def test_offline_frame_is_checked_on_every_tick(coordinator_module):
 
     c = _tick_coordinator(coordinator_module, online=False, last=time.monotonic())
     asyncio.run(c._async_liveliness_tick(None))
+    c._async_probe.assert_not_awaited()
+    c._last_liveliness_check = time.monotonic() - 61
+    asyncio.run(c._async_liveliness_tick(None))
     c._async_probe.assert_awaited_once_with(refresh_if_online=False)
 
 
@@ -267,7 +271,70 @@ def test_a_missed_check_is_rechecked_on_the_next_short_tick(coordinator_module):
     import time
 
     c = _tick_coordinator(
-        coordinator_module, online=True, misses=1, last=time.monotonic()
+        coordinator_module, online=True, misses=1, last=time.monotonic() - 61
     )
     asyncio.run(c._async_liveliness_tick(None))
     c._async_probe.assert_awaited_once_with(refresh_if_online=False)
+
+
+def test_short_online_interval_is_not_held_back_by_a_long_offline_one(coordinator_module):
+    import time
+
+    options = {
+        coordinator_module.CONF_LIVELINESS_INTERVAL: 3600,
+        coordinator_module.CONF_LIVELINESS_ONLINE_INTERVAL: 60,
+    }
+    c = _tick_coordinator(
+        coordinator_module, online=True, last=time.monotonic() - 61, options=options
+    )
+    assert c._liveliness_offline_interval == 3600
+    assert c._liveliness_online_interval == 60
+    asyncio.run(c._async_liveliness_tick(None))
+    c._async_probe.assert_awaited_once_with(refresh_if_online=False)
+
+
+def test_ping_on_an_online_frame_counts_as_contact_without_http(coordinator_module):
+    c, _ = _probe_coordinator(coordinator_module, method="icmp", alive=True, online=True)
+    asyncio.run(c._async_probe(refresh_if_online=False))
+    c._async_contact_seen.assert_called_once()
+    assert c.client.last_response is not None
+    c.client.get_battery.assert_not_awaited()
+    c.async_request_refresh.assert_not_awaited()
+
+
+def test_background_misses_on_an_offline_frame_publish_nothing(coordinator_module):
+    c, _ = _probe_coordinator(coordinator_module, method="icmp", alive=False, online=False)
+    for _ in range(4):
+        asyncio.run(c._async_probe(refresh_if_online=False))
+    c.async_set_frame_online.assert_not_called()
+    c.async_set_updated_data.assert_not_called()
+
+
+def test_split_host_port():
+    mod = load("liveliness")
+    assert mod.split_host_port("frame.local") == ("frame.local", None)
+    assert mod.split_host_port("10.0.0.5:8080") == ("10.0.0.5", 8080)
+    assert mod.split_host_port("[fe80::1]:8080") == ("fe80::1", 8080)
+    assert mod.split_host_port("fe80::1") == ("fe80::1", None)
+    assert mod.split_host_port("[fe80::1]") == ("fe80::1", None)
+
+
+def test_check_passes_only_the_host_to_icmp_and_the_port_to_tcp(monkeypatch):
+    mod = load("liveliness")
+    seen = {}
+
+    async def icmp(host, *_a, **_k):
+        seen["icmp"] = host
+        return True
+
+    async def tcp(host, port, *_a, **_k):
+        seen["tcp"] = (host, port)
+        return True
+
+    monkeypatch.setattr(mod, "async_icmp_alive", icmp)
+    monkeypatch.setattr(mod, "async_tcp_alive", tcp)
+    asyncio.run(mod.async_check("icmp", "10.0.0.5:8080"))
+    asyncio.run(mod.async_check("tcp", "10.0.0.5:8080"))
+    asyncio.run(mod.async_check("tcp", "10.0.0.5"))
+    assert seen["icmp"] == "10.0.0.5"
+    assert seen["tcp"] == ("10.0.0.5", 80)

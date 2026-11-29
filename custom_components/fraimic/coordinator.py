@@ -472,7 +472,18 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         if self.liveliness_method == LIVELINESS_HTTP or self._unsub_liveliness:
             return
-        interval = max(
+        # Tick at the shorter of the two intervals; the tick itself skips the
+        # check until the interval for the current state has passed, so a long
+        # offline interval cannot delay the online one (or the reverse).
+        interval = min(self._liveliness_offline_interval, self._liveliness_online_interval)
+        self._unsub_liveliness = async_track_time_interval(
+            self.hass, self._async_liveliness_tick, timedelta(seconds=interval)
+        )
+        self.config_entry.async_on_unload(self.async_stop_liveliness_checks)
+
+    @property
+    def _liveliness_offline_interval(self) -> int:
+        return max(
             MIN_LIVELINESS_INTERVAL,
             int(
                 self.config_entry.options.get(
@@ -480,10 +491,18 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             ),
         )
-        self._unsub_liveliness = async_track_time_interval(
-            self.hass, self._async_liveliness_tick, timedelta(seconds=interval)
+
+    @property
+    def _liveliness_online_interval(self) -> int:
+        return max(
+            MIN_LIVELINESS_INTERVAL,
+            int(
+                self.config_entry.options.get(
+                    CONF_LIVELINESS_ONLINE_INTERVAL,
+                    DEFAULT_LIVELINESS_ONLINE_INTERVAL,
+                )
+            ),
         )
-        self.config_entry.async_on_unload(self.async_stop_liveliness_checks)
 
     @callback
     def async_stop_liveliness_checks(self) -> None:
@@ -496,22 +515,17 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if window is not None and window.resting and self.liveliness_method != "icmp":
             # A tcp connection may count as activity and keep a resting frame awake.
             return
-        # The timer runs at the (short) offline interval for fast discovery of a
-        # wake. While the frame is known to be online, and no check was missed,
-        # only look again once the longer online interval has passed.
+        # A frame known to be online (no missed check) is looked at every online
+        # interval; an offline frame, or one with a missed check, every offline
+        # interval, which keeps discovery of a wake and the re-check after a
+        # miss fast.
         if self.frame_online and not self._liveliness_misses:
-            online_interval = max(
-                MIN_LIVELINESS_INTERVAL,
-                int(
-                    self.config_entry.options.get(
-                        CONF_LIVELINESS_ONLINE_INTERVAL,
-                        DEFAULT_LIVELINESS_ONLINE_INTERVAL,
-                    )
-                ),
-            )
-            # Small slack so a tick landing just before the deadline counts.
-            if time.monotonic() - self._last_liveliness_check < online_interval - 1:
-                return
+            interval = self._liveliness_online_interval
+        else:
+            interval = self._liveliness_offline_interval
+        # Small slack so a tick landing just before the deadline counts.
+        if time.monotonic() - self._last_liveliness_check < interval - 1:
+            return
         self._last_liveliness_check = time.monotonic()
         await self._async_probe(refresh_if_online=False)
 
@@ -564,8 +578,11 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if alive:
             self._liveliness_misses = 0
             if was_online and not refresh_if_online:
-                # Already known to be reachable: nothing to learn, and a full
-                # poll would only keep the frame awake.
+                # Already known to be reachable: a full poll would only keep the
+                # frame awake. Still count the reply as contact (persisted, and
+                # the 72 h availability deadline moves) without any HTTP request.
+                self.client.last_response = time.time()
+                self._async_contact_seen()
                 return
             # The frame answered: confirmed contact even if the full poll fails.
             self.async_set_frame_online(True)
@@ -576,6 +593,11 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.liveliness_method != LIVELINESS_HTTP
             and self._liveliness_misses < LIVELINESS_MISSES_TO_OFFLINE
         ):
+            return
+        if not was_online and not refresh_if_online:
+            # Still offline: a background tick has nothing new to publish.
+            # Notifying the data listeners every tick would restart the
+            # scheduler's pending-playback retries.
             return
         self.async_set_frame_online(False)
         cloud_data = await self._async_cloud_snapshot()

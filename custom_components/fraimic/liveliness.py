@@ -94,10 +94,33 @@ async def async_icmp_alive(
         return False
 
 
+def split_host_port(host: str) -> tuple[str, int | None]:
+    """Split a configured ``host``, ``host:port`` or ``[v6]:port`` value.
+
+    A bare IPv6 literal (two or more colons, no brackets) has no port.
+    """
+    host = host.strip()
+    if host.startswith("["):
+        name, _, rest = host[1:].partition("]")
+        if rest.startswith(":") and rest[1:].isdigit():
+            return name, int(rest[1:])
+        return name, None
+    if host.count(":") == 1:
+        name, _, port = host.partition(":")
+        if port.isdigit():
+            return name, int(port)
+    return host, None
+
+
 async def async_check(method: str, host: str) -> bool:
-    """Run the check named ``method`` (``tcp`` or ``icmp``) against ``host``."""
+    """Run the check named ``method`` (``tcp`` or ``icmp``) against ``host``.
+
+    ``host`` may carry a port (``host:port``). ICMP has no ports, so it only
+    uses the host name; TCP uses the configured port, defaulting to 80.
+    """
+    name, port = split_host_port(host)
     if method == LIVELINESS_TCP:
-        return await async_tcp_alive(host)
+        return await async_tcp_alive(name, port or LIVELINESS_TCP_PORT)
     if method == LIVELINESS_ICMP:
-        return await async_icmp_alive(host)
+        return await async_icmp_alive(name)
     raise ValueError(f"Unsupported liveliness check: {method}")
