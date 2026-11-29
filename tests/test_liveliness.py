@@ -166,7 +166,7 @@ def test_periodic_check_does_not_poll_a_frame_already_online(coordinator_module)
 def test_check_that_finds_an_offline_frame_refreshes_it(coordinator_module):
     c, _ = _probe_coordinator(coordinator_module, method="tcp", alive=True, online=False)
     asyncio.run(c._async_probe(refresh_if_online=False))
-    c.async_set_frame_online.assert_called_once_with(True)
+    c.async_set_frame_online.assert_called_once_with(True, reset_failures=False)
     c.async_request_refresh.assert_awaited_once()
 
 
@@ -296,7 +296,7 @@ def test_short_online_interval_is_not_held_back_by_a_long_offline_one(coordinato
 def test_ping_on_an_online_frame_counts_as_contact_without_http(coordinator_module):
     c, _ = _probe_coordinator(coordinator_module, method="icmp", alive=True, online=True)
     asyncio.run(c._async_probe(refresh_if_online=False))
-    c._async_contact_seen.assert_called_once()
+    c._async_contact_seen.assert_called_once_with(reset_failures=False)
     assert c.client.last_response is not None
     c.client.get_battery.assert_not_awaited()
     c.async_request_refresh.assert_not_awaited()
@@ -338,3 +338,21 @@ def test_check_passes_only_the_host_to_icmp_and_the_port_to_tcp(monkeypatch):
     asyncio.run(mod.async_check("tcp", "10.0.0.5"))
     assert seen["icmp"] == "10.0.0.5"
     assert seen["tcp"] == ("10.0.0.5", 80)
+
+
+def test_ping_replies_keep_the_http_failure_streak(coordinator_module):
+    # Real coordinator methods: an ICMP-only host must not hide failed polls
+    # from IP-change rediscovery.
+    c, _ = _probe_coordinator(coordinator_module, method="icmp", alive=True, online=True)
+    cls = coordinator_module.FraimicDataUpdateCoordinator
+    c._consecutive_failures = 2
+    c._expected_asleep = True
+    c.hass = object()
+    c.async_update_listeners = Mock()
+    c.config_entry.async_create_task = Mock()
+    c._async_save_cache = AsyncMock()
+    cls.async_set_frame_online(c, True, reset_failures=False)
+    assert c._consecutive_failures == 2
+    assert c._expected_asleep is False
+    cls.async_set_frame_online(c, True)
+    assert c._consecutive_failures == 0

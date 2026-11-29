@@ -257,9 +257,10 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._store.async_save(self._cache_payload())
 
     @callback
-    def _async_contact_seen(self) -> None:
+    def _async_contact_seen(self, *, reset_failures: bool = True) -> None:
         """Any frame response: persist it, move the deadline, refresh entities."""
-        self._consecutive_failures = 0
+        if reset_failures:
+            self._consecutive_failures = 0
         self._store.async_delay_save(self._cache_payload, CONTACT_SAVE_DELAY)
         self._async_schedule_expiry()
         self._async_notify_availability()
@@ -408,15 +409,23 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @callback
     def async_set_frame_online(
-        self, online: bool, *, expected_sleep: bool = False
+        self,
+        online: bool,
+        *,
+        expected_sleep: bool = False,
+        reset_failures: bool = True,
     ) -> None:
         """Record liveness observed outside the normal coordinator poll.
 
         Contact time is not set here: the client records every real frame
         response, while some callers report success without a LAN request.
+        ``reset_failures=False`` keeps the HTTP failure streak: a ping reply
+        proves something answers at the address, not that the frame's API does,
+        and IP-change rediscovery counts consecutive failed polls.
         """
         if online:
-            self._consecutive_failures = 0
+            if reset_failures:
+                self._consecutive_failures = 0
             self._expected_asleep = False
         elif expected_sleep:
             self._expected_asleep = True
@@ -582,10 +591,12 @@ class FraimicDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # frame awake. Still count the reply as contact (persisted, and
                 # the 72 h availability deadline moves) without any HTTP request.
                 self.client.last_response = time.time()
-                self._async_contact_seen()
+                self._async_contact_seen(reset_failures=False)
                 return
             # The frame answered: confirmed contact even if the full poll fails.
-            self.async_set_frame_online(True)
+            # The ping does not clear the HTTP failure streak, so rediscovery
+            # still sees an address that answers ICMP but not the frame's API.
+            self.async_set_frame_online(True, reset_failures=False)
             await self.async_request_refresh()
             return
         self._liveliness_misses += 1
