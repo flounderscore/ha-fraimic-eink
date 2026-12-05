@@ -467,7 +467,7 @@ data:
 | Action | Purpose |
 |--------|---------|
 | `fraimic.upload_image` | Display a file, URL, library image, or camera/image snapshot. |
-| `fraimic.upload_bin` | Send a pre-converted `.bin` frame buffer as is (no conversion); the file must match the frame's exact buffer size. |
+| `fraimic.upload_bin` | Send a pre-converted `.bin` frame buffer as is (no conversion); the file must match the frame's exact buffer size and use only the six ink values. Frame overlays and the low-battery badge still apply. |
 | `fraimic.show_online_image` | Fetch and display artwork from an online provider. |
 | `fraimic.render_screen` | Render a widget or picture screen; supports preview-only rendering. |
 | `fraimic.show_temporary_overlay` | Show overlays on the retained artwork for a fixed window, or preview them. |

@@ -170,7 +170,9 @@ upload_bin:
   description: >-
     Send a pre-converted Fraimic .bin frame buffer to the frame as is, with no
     conversion, palette, dithering or rotation. The file must be exactly the
-    frame's buffer size (960,000 bytes for the 13.3", 2,304,000 for the 31.5").
+    frame's buffer size (960,000 bytes for the 13.3", 2,304,000 for the 31.5")
+    and use only the six ink values. Overlays set up for the frame, and the
+    low-battery badge, are still drawn on top.
   fields:
     config_entry_id:
       name: Frame

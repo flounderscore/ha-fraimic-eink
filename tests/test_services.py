@@ -1045,8 +1045,20 @@ def _bin_hass(entry):
     )
 
 
-def test_upload_bin_rejects_wrong_size_before_touching_the_frame(
-    monkeypatch: pytest.MonkeyPatch,
+_LARGE_BIN_SIZE = 2_304_000
+
+
+@pytest.mark.parametrize(
+    ("payload", "match"),
+    [
+        (b"\x11" * (_LARGE_BIN_SIZE - 1), "2304000"),
+        # One pixel uses the panel's unused nibble 4.
+        (b"\x14" + b"\x11" * (_LARGE_BIN_SIZE - 1), "Spectra 6 inks"),
+    ],
+    ids=["wrong_size", "unused_nibble"],
+)
+def test_upload_bin_rejects_invalid_buffers_before_touching_the_frame(
+    monkeypatch: pytest.MonkeyPatch, payload: bytes, match: str
 ) -> None:
     services = _load_services(monkeypatch)
     entry = _entry(services)
@@ -1054,15 +1066,15 @@ def test_upload_bin_rejects_wrong_size_before_touching_the_frame(
     hass = _bin_hass(entry)
 
     async def source_bytes(_hass, **_kwargs):
-        return b"\x11" * (services.frame_bin_size(1440, 2560) - 1)
+        return payload
 
     async def fail_upload(*_args, **_kwargs):
-        raise AssertionError("a wrong-size file must not upload")
+        raise AssertionError("an invalid buffer must not upload")
 
     monkeypatch.setattr(services, "async_get_source_bytes", source_bytes)
     monkeypatch.setattr(services, "async_render_and_upload", fail_upload)
 
-    with pytest.raises(services.ServiceValidationError, match="2304000"):
+    with pytest.raises(services.ServiceValidationError, match=match):
         asyncio.run(
             services._async_handle_upload_bin(
                 _call(hass, {services.ATTR_PATH: "/media/fraimic/a.bin"})
@@ -1081,7 +1093,7 @@ def test_upload_bin_sends_the_file_unchanged_and_releases_the_hold(
     entry.data = {services.CONF_WIDTH: 1440, services.CONF_HEIGHT: 2560}
     entry.runtime_data.coordinator = SimpleNamespace(async_update_listeners=lambda: None)
     hass = _bin_hass(entry)
-    payload = bytes(range(256)) * (services.frame_bin_size(1440, 2560) // 256)
+    payload = b"\x12\x35\x60" * (_LARGE_BIN_SIZE // 3)
     assert len(payload) == services.frame_bin_size(1440, 2560)
     captured: dict = {}
 

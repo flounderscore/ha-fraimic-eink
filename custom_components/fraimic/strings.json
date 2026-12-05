@@ -425,7 +425,7 @@
     },
     "upload_bin": {
       "name": "Upload bin",
-      "description": "Send a pre-converted Fraimic .bin frame buffer to the frame as is, with no conversion.",
+      "description": "Send a pre-converted Fraimic .bin frame buffer to the frame as is, with no conversion. Overlays set up for the frame, and the low-battery badge, are still drawn on top.",
       "fields": {
         "config_entry_id": {
           "name": "Frame",

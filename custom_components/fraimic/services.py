@@ -42,7 +42,6 @@ from .const import (
     ATTR_LIBRARY_IMAGE,
     ATTR_MODE,
     ATTR_PATH,
-    frame_bin_size,
     ATTR_PREVIEW_ONLY,
     ATTR_PROVIDER,
     ATTR_QUERY,
@@ -92,10 +91,11 @@ from .const import (
     SERVICE_UPDATE_ALBUM,
     SERVICE_UPLOAD_BIN,
     SERVICE_UPLOAD_IMAGE,
+    frame_bin_size,
 )
 from .coordinator import FraimicConfigEntry
 from .delivery import async_use_cloud
-from .image_convert import bin_to_png, convert_image
+from .image_convert import bin_to_png, convert_image, is_valid_bin
 from .library import get_library
 from .power import (
     AUTOMATIC_TRIGGERS, DEFER_REASONS, SKIP_COALESCED, SKIP_DUPLICATE, TRIGGER_MANUAL,
@@ -860,7 +860,8 @@ async def _async_handle_upload_bin(call: ServiceCall) -> None:
 
     The file is the panel's native, already dithered and packed buffer, so none
     of the conversion pipeline (palette, dither, preprocessing, rotation) runs.
-    The size must equal the frame's exact buffer size.
+    It must be exactly the frame's buffer size and hold only Spectra 6 ink
+    values. Frame overlays and the low-battery badge are still drawn on top.
     """
     hass = call.hass
     entry = _resolve_entry(hass, call)
@@ -880,6 +881,11 @@ async def _async_handle_upload_bin(call: ServiceCall) -> None:
                 f"{path} is {len(raw)} bytes but this {width}x{height} frame needs "
                 f"exactly {expected} bytes"
             )
+        # The firmware draws and caches any byte pattern as its last image.
+        if not await hass.async_add_executor_job(is_valid_bin, raw, width, height):
+            raise ServiceValidationError(
+                f"{path} has pixel values outside the frame's six Spectra 6 inks"
+            )
         preview_png = await hass.async_add_executor_job(
             bin_to_png, raw, width, height, (-base_rotation) % 360
         )
@@ -890,7 +896,7 @@ async def _async_handle_upload_bin(call: ServiceCall) -> None:
             {},
             hold_playlist=False,
             queue_if_asleep=True,
-            title=path.rsplit("/", 1)[-1],
+            title=_source_title(call.data),
             rendered=(raw, preview_png, "bin"),
         )
         uploaded = result.get("uploaded", True)
